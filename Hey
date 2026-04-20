@@ -1,0 +1,219 @@
+--// UNIVERSAL HUB V3 (STABLE)
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TeleportService = game:GetService("TeleportService")
+
+local player = Players.LocalPlayer
+
+-- Character system (FIXED)
+local char, humanoid, root
+
+local function setupCharacter(c)
+	char = c
+	humanoid = c:WaitForChild("Humanoid")
+	root = c:WaitForChild("HumanoidRootPart")
+end
+
+setupCharacter(player.Character or player.CharacterAdded:Wait())
+player.CharacterAdded:Connect(function(c)
+	setupCharacter(c)
+end)
+
+-- GUI (RESPAWN SAFE)
+local gui = Instance.new("ScreenGui")
+gui.Name = "UniversalHubV3"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+-- MAIN FRAME
+local main = Instance.new("Frame", gui)
+main.Size = UDim2.new(0, 420, 0, 320)
+main.Position = UDim2.new(0.1,0,0.2,0)
+main.BackgroundColor3 = Color3.fromRGB(20,20,20)
+Instance.new("UICorner", main)
+
+-- DRAG (MOBILE FIXED)
+local dragging, dragStart, startPos
+
+main.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragging = true
+		dragStart = input.Position
+		startPos = main.Position
+	end
+end)
+
+UIS.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+		local delta = input.Position - dragStart
+		main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+	end
+end)
+
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragging = false
+	end
+end)
+
+-- SIDEBAR
+local sidebar = Instance.new("Frame", main)
+sidebar.Size = UDim2.new(0,120,1,0)
+sidebar.BackgroundColor3 = Color3.fromRGB(30,30,30)
+
+local pages = {}
+
+local function createPage(name)
+	local btn = Instance.new("TextButton", sidebar)
+	btn.Size = UDim2.new(1,0,0,40)
+	btn.Text = name
+	
+	local page = Instance.new("Frame", main)
+	page.Position = UDim2.new(0,120,0,0)
+	page.Size = UDim2.new(1,-120,1,0)
+	page.Visible = false
+	
+	btn.MouseButton1Click:Connect(function()
+		for _,p in pairs(pages) do p.Visible=false end
+		page.Visible = true
+	end)
+	
+	table.insert(pages, page)
+	return page
+end
+
+local playerPage = createPage("Player")
+local movePage = createPage("Movement")
+local tpPage = createPage("Teleport")
+local funPage = createPage("Fun")
+
+playerPage.Visible = true
+
+-- UI HELPER
+local function button(parent, text, callback)
+	local b = Instance.new("TextButton", parent)
+	b.Size = UDim2.new(1,-10,0,35)
+	b.Text = text
+	b.BackgroundColor3 = Color3.fromRGB(40,40,40)
+	b.TextColor3 = Color3.new(1,1,1)
+	b.Parent = parent
+	
+	b.MouseButton1Click:Connect(callback)
+end
+
+local function cycleButton(parent, name, min, max, step, default, callback)
+	local val = default
+	local b = Instance.new("TextButton", parent)
+	b.Size = UDim2.new(1,-10,0,35)
+	b.Text = name..": "..val
+	b.Parent = parent
+	
+	b.MouseButton1Click:Connect(function()
+		val += step
+		if val > max then val = min end
+		b.Text = name..": "..val
+		callback(val)
+	end)
+end
+
+-- PLAYER
+cycleButton(playerPage,"Speed",16,150,10,16,function(v)
+	if humanoid then humanoid.WalkSpeed = v end
+end)
+
+cycleButton(playerPage,"Jump",50,200,10,50,function(v)
+	if humanoid then humanoid.JumpPower = v end
+end)
+
+-- Infinite Jump
+local infJump = false
+button(playerPage,"Toggle Infinite Jump",function()
+	infJump = not infJump
+end)
+
+UIS.JumpRequest:Connect(function()
+	if infJump and humanoid then
+		humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
+end)
+
+-- FLY (REAL FIX)
+local flying = false
+local flyConn
+local bv
+
+button(movePage,"Toggle Fly",function()
+	flying = not flying
+	
+	if flying then
+		if not root then return end
+		
+		bv = Instance.new("BodyVelocity")
+		bv.MaxForce = Vector3.new(1,1,1)*100000
+		bv.Parent = root
+		
+		flyConn = RunService.RenderStepped:Connect(function()
+			if not root then return end
+			
+			local cam = workspace.CurrentCamera
+			local dir = Vector3.zero
+			
+			if UIS:IsKeyDown(Enum.KeyCode.W) then dir += cam.CFrame.LookVector end
+			if UIS:IsKeyDown(Enum.KeyCode.S) then dir -= cam.CFrame.LookVector end
+			
+			if UIS.TouchEnabled and dir.Magnitude == 0 then
+				dir = cam.CFrame.LookVector
+			end
+			
+			if dir.Magnitude > 0 then
+				bv.Velocity = dir.Unit * 60
+			else
+				bv.Velocity = Vector3.zero
+			end
+		end)
+	else
+		if flyConn then flyConn:Disconnect() end
+		if bv then bv:Destroy() end
+	end
+end)
+
+-- TELEPORT
+button(tpPage,"Forward",function()
+	if root then root.CFrame += root.CFrame.LookVector * 10 end
+end)
+
+button(tpPage,"Up",function()
+	if root then root.CFrame += Vector3.new(0,25,0) end
+end)
+
+button(tpPage,"Rejoin",function()
+	TeleportService:Teleport(game.PlaceId, player)
+end)
+
+-- PLAYER TELEPORT LIST
+local function addPlayer(plr)
+	button(tpPage,"TP: "..plr.Name,function()
+		if plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") then
+			root.CFrame = plr.Character.HumanoidRootPart.CFrame
+		end
+	end)
+end
+
+for _,p in pairs(Players:GetPlayers()) do addPlayer(p) end
+Players.PlayerAdded:Connect(addPlayer)
+
+-- FUN
+button(funPage,"Spin",function()
+	RunService.RenderStepped:Connect(function()
+		if root then
+			root.CFrame *= CFrame.Angles(0,math.rad(5),0)
+		end
+	end)
+end)
+
+button(funPage,"Fullbright",function()
+	game.Lighting.Brightness = 5
+	game.Lighting.ClockTime = 14
+end)
